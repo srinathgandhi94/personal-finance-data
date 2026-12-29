@@ -29,6 +29,28 @@ def get_staging_data(engine):
         return None
 
 
+def delete_orphaned_price_history(engine):
+    try:
+        with engine.begin() as conn:
+            # NOTE: Portfolio is the authoritative list of active ticker codes.
+            result = conn.execute(
+                text(
+                    '''DELETE FROM ods."PriceHistoryStocks" AS phs
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM ods."Portfolio" AS p
+                        WHERE p."TickerCode" = phs."TickerCode"
+                    )'''
+                )
+            )
+            logging.info(
+                "Orphaned stock price-history rows deleted: %s", result.rowcount
+            )
+    except Exception as e:
+        logging.error(f"Error deleting orphaned stock price-history rows: {e}")
+        raise
+
+
 def upsert_to_ods_table(engine, df, ods_table, start_time):
     # Counters for tracking inserts and updates
     inserted_count = 0
@@ -117,6 +139,8 @@ def main():
         "PriceHistoryStocks", metadata, schema="ods", autoload_with=engine
     )
     logging.info("Loaded ODS table schema")
+
+    delete_orphaned_price_history(engine)
 
     df_stg = get_staging_data(engine)
     if df_stg is None or df_stg.empty:
